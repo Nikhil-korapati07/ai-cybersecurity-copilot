@@ -1,0 +1,691 @@
+:root {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+
+  color: #e6edf7;
+  background: #070b12;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 15% 10%, rgba(30, 136, 229, 0.12), transparent 30%),
+    radial-gradient(circle at 85% 20%, rgba(0, 200, 160, 0.08), transparent 28%),
+    #070b12;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.app {
+  min-height: 100vh;
+}
+
+/* =========================
+   TOP BAR
+   ========================= */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  padding: 18px 40px;
+
+  background: rgba(7, 11, 18, 0.88);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+
+  backdrop-filter: blur(16px);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-icon {
+  width: 48px;
+  height: 48px;
+
+  display: grid;
+  place-items: center;
+
+  border-radius: 14px;
+
+  background: rgba(30, 136, 229, 0.12);
+  border: 1px solid rgba(30, 136, 229, 0.3);
+
+  font-size: 25px;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.brand p {
+  margin: 4px 0 0;
+  color: #8b9bb0;
+  font-size: 13px;
+}
+
+.system-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  padding: 9px 14px;
+
+  border-radius: 999px;
+
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.2);
+
+  color: #b7f7c8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status-dot {
+  color: #ef4444;
+}
+
+.status-dot.online {
+  color: #22c55e;
+}
+
+/* =========================
+   MAIN DASHBOARD
+   ========================= */
+
+.dashboard {
+  width: min(1180px, calc(100% - 40px));
+  margin: 0 auto;
+
+  padding: 42px 0 70px;
+}
+
+.welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+
+  gap: 24px;
+
+  margin-bottom: 26px;
+}
+
+.welcome h2 {
+  margin: 0;
+
+  font-size: 30px;
+  letter-spacing: -0.8px;
+}
+
+.welcome p {
+  margin: 8px 0 0;
+
+  color: #8492a6;
+  font-size: 14px;
+}
+
+.backend-badge {
+  padding: 9px 14px;
+
+  border-radius: 10px;
+
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+
+  color: #8b9bb0;
+  font-size: 13px;
+}
+
+.backend-badge strong {
+  color: #4ade80;
+}
+
+/* =========================
+   RISK SECTION
+   ========================= */
+
+.risk-section {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+
+  gap: 18px;
+
+  margin-bottom: 38px;
+}
+
+.risk-card,
+.risk-info {
+  background: linear-gradient(
+    145deg,
+    rgba(17, 25, 39, 0.95),
+    rgba(10, 15, 24, 0.95)
+  );
+
+  border: 1px solid rgba(148, 163, 184, 0.13);
+  border-radius: 18px;
+
+  padding: 26px;
+
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
+}
+
+.risk-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.section-label {
+  color: #6f829b;
+
+  font-size: 11px;
+  font-weight: 700;
+
+  letter-spacing: 1.4px;
+}
+
+.risk-header h3 {
+  margin: 6px 0 0;
+
+  font-size: 18px;
+}
+
+.risk-icon {
+  width: 42px;
+  height: 42px;
+
+  display: grid;
+  place-items: center;
+
+  border-radius: 12px;
+
+  background: rgba(59, 130, 246, 0.1);
+
+  font-size: 20px;
+}
+
+.risk-score {
+  margin-top: 24px;
+
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.risk-score span {
+  font-size: 62px;
+  line-height: 1;
+
+  font-weight: 750;
+  letter-spacing: -3px;
+}
+
+.risk-score small {
+  color: #718096;
+  font-size: 15px;
+}
+
+.risk-level {
+  display: inline-block;
+
+  margin-top: 14px;
+  padding: 6px 11px;
+
+  border-radius: 7px;
+
+  background: rgba(34, 197, 94, 0.1);
+  border: 1px solid rgba(34, 197, 94, 0.2);
+
+  color: #4ade80;
+
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+.muted {
+  color: #718096;
+  font-size: 13px;
+}
+
+.risk-info h3 {
+  margin: 0 0 22px;
+
+  font-size: 17px;
+}
+
+.risk-scale {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+
+  gap: 10px;
+}
+
+.risk-scale > div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  padding: 13px;
+
+  border-radius: 10px;
+
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.1);
+
+  color: #8492a6;
+
+  font-size: 12px;
+}
+
+.scale-number {
+  font-weight: 750;
+}
+
+.scale-number.low {
+  color: #4ade80;
+}
+
+.scale-number.medium {
+  color: #facc15;
+}
+
+.scale-number.high {
+  color: #f87171;
+}
+
+.risk-info > p {
+  margin: 20px 0 0;
+
+  color: #718096;
+
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* =========================
+   SECTION TITLES
+   ========================= */
+
+.section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+
+  margin-bottom: 15px;
+}
+
+.section-title h2 {
+  margin: 0;
+
+  font-size: 19px;
+}
+
+.section-title p {
+  margin: 5px 0 0;
+
+  color: #718096;
+  font-size: 13px;
+}
+
+.section-title > span,
+.demo-badge {
+  color: #6f829b;
+  font-size: 12px;
+}
+
+/* =========================
+   SECURITY MODULES
+   ========================= */
+
+.module-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+
+  gap: 15px;
+
+  margin-bottom: 38px;
+}
+
+.module-card {
+  display: flex;
+  gap: 15px;
+
+  padding: 20px;
+
+  background: rgba(15, 23, 42, 0.68);
+
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 15px;
+
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.module-card:hover {
+  transform: translateY(-2px);
+
+  background: rgba(20, 30, 47, 0.9);
+
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.module-icon {
+  flex-shrink: 0;
+
+  width: 42px;
+  height: 42px;
+
+  display: grid;
+  place-items: center;
+
+  border-radius: 11px;
+
+  background: rgba(59, 130, 246, 0.09);
+
+  font-size: 20px;
+}
+
+.module-content h3 {
+  margin: 0 0 7px;
+
+  font-size: 15px;
+}
+
+.module-content p {
+  margin: 0;
+
+  color: #78879c;
+
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.module-status {
+  margin-top: 13px;
+
+  color: #6f829b;
+
+  font-size: 11px;
+}
+
+.module-status span {
+  color: #22c55e;
+}
+
+/* =========================
+   URL ANALYSIS
+   ========================= */
+
+.analysis-section {
+  margin-bottom: 38px;
+
+  padding: 25px;
+
+  background: linear-gradient(
+    145deg,
+    rgba(17, 25, 39, 0.96),
+    rgba(10, 15, 24, 0.96)
+  );
+
+  border: 1px solid rgba(148, 163, 184, 0.13);
+  border-radius: 18px;
+}
+
+.url-box {
+  display: flex;
+  gap: 10px;
+
+  margin-top: 20px;
+}
+
+.url-box input {
+  flex: 1;
+
+  min-width: 0;
+
+  padding: 13px 15px;
+
+  color: #dbe5f1;
+  background: #080d16;
+
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 9px;
+
+  outline: none;
+}
+
+.url-box input:focus {
+  border-color: rgba(59, 130, 246, 0.6);
+}
+
+.url-box input:disabled {
+  opacity: 0.75;
+}
+
+.url-box button {
+  padding: 13px 19px;
+
+  border: 0;
+  border-radius: 9px;
+
+  color: white;
+
+  background: #2563eb;
+
+  font-weight: 650;
+}
+
+.url-box button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.input-note {
+  margin: 10px 0 0;
+
+  color: #64748b;
+
+  font-size: 11px;
+}
+
+/* =========================
+   BOTTOM PANELS
+   ========================= */
+
+.bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+
+  gap: 15px;
+}
+
+.panel {
+  min-height: 260px;
+
+  padding: 22px;
+
+  background: rgba(15, 23, 42, 0.68);
+
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 15px;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  margin-bottom: 20px;
+}
+
+.panel-header h2 {
+  margin: 0;
+
+  font-size: 16px;
+}
+
+.panel-header span {
+  color: #64748b;
+
+  font-size: 11px;
+}
+
+.empty-state {
+  padding: 30px 10px;
+
+  text-align: center;
+}
+
+.empty-state > div {
+  font-size: 26px;
+}
+
+.empty-state h3 {
+  margin: 12px 0 7px;
+
+  font-size: 14px;
+}
+
+.empty-state p {
+  max-width: 330px;
+
+  margin: 0 auto;
+
+  color: #64748b;
+
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.recommendation {
+  display: flex;
+  gap: 12px;
+
+  padding: 13px 0;
+
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.recommendation:last-child {
+  border-bottom: 0;
+}
+
+.recommendation > span {
+  font-size: 19px;
+}
+
+.recommendation strong {
+  font-size: 13px;
+}
+
+.recommendation p {
+  margin: 4px 0 0;
+
+  color: #718096;
+
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* =========================
+   FOOTER
+   ========================= */
+
+footer {
+  padding: 22px;
+
+  text-align: center;
+
+  border-top: 1px solid rgba(148, 163, 184, 0.1);
+
+  color: #526176;
+
+  font-size: 11px;
+}
+
+/* =========================
+   RESPONSIVE DESIGN
+   ========================= */
+
+@media (max-width: 900px) {
+  .risk-section,
+  .module-grid,
+  .bottom-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 650px) {
+  .topbar {
+    padding: 15px 18px;
+  }
+
+  .system-status {
+    display: none;
+  }
+
+  .dashboard {
+    width: min(100% - 24px, 1180px);
+    padding-top: 28px;
+  }
+
+  .welcome h2 {
+    font-size: 25px;
+  }
+
+  .risk-card,
+  .risk-info,
+  .analysis-section,
+  .panel {
+    padding: 18px;
+  }
+
+  .risk-scale {
+    grid-template-columns: 1fr;
+  }
+
+  .url-box {
+    flex-direction: column;
+  }
+
+  .url-box button {
+    width: 100%;
+  }
+}
