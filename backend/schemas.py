@@ -42,3 +42,28 @@ class RiskResult(BaseModel):
     level: Literal["LOW", "MEDIUM", "HIGH"]
     factors: list[RiskFactor]
     signals: dict[str, RiskSignal]
+
+
+class AuthCredentials(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    created_at: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"]
+    user: UserResponse
+
+
+class HistoryResponse(BaseModel):
+    items: list[dict]
+    limit: int
+    offset: int
