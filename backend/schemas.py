@@ -19,3 +19,26 @@ class BehaviorRequest(BaseModel):
     request_frequency: float = Field(ge=0, le=1000000)
     new_device: Literal[0, 1]
     new_location: Literal[0, 1]
+
+
+class RiskFactor(BaseModel):
+    source: str
+    type: str
+    severity: Literal["low", "medium", "high"]
+    contribution: int = Field(ge=0, le=100)
+    message: str
+
+
+class RiskSignal(BaseModel):
+    available: bool
+    contribution: int = Field(ge=0, le=100)
+    classification: str | None = None
+    status: str | None = None
+    matched: bool | None = None
+
+
+class RiskResult(BaseModel):
+    score: int = Field(ge=0, le=100)
+    level: Literal["LOW", "MEDIUM", "HIGH"]
+    factors: list[RiskFactor]
+    signals: dict[str, RiskSignal]

@@ -29,6 +29,7 @@ try:
         ThreatIntelligenceService,
         URLhausProvider,
     )
+    from services.risk import UnifiedRiskEngine
 except ModuleNotFoundError:
     from .config import (
         ANOMALY_MODEL_PATH,
@@ -53,6 +54,7 @@ except ModuleNotFoundError:
         ThreatIntelligenceService,
         URLhausProvider,
     )
+    from .services.risk import UnifiedRiskEngine
 
 
 logging.basicConfig(level=logging.INFO)
@@ -86,6 +88,7 @@ threat_intelligence_service = ThreatIntelligenceService(
         ),
     ]
 )
+risk_engine = UnifiedRiskEngine()
 
 
 def error_response(code: str, message: str, status_code: int, details=None):
@@ -165,9 +168,15 @@ def analyze_url_endpoint(request: URLRequest):
     normalized_url = phishing_service.normalize_url(request.url)
     local_result = phishing_service.analyze(normalized_url)
     intelligence_result = threat_intelligence_service.check(normalized_url)
-    local_result["local_ml"] = dict(local_result)
-    local_result["threat_intelligence"] = intelligence_result
-    return local_result
+    risk_result = risk_engine.calculate(local_result, intelligence_result)
+    return {
+        **local_result,
+        "risk_score": risk_result["score"],
+        "risk_level": risk_result["level"],
+        "local_ml": local_result,
+        "threat_intelligence": intelligence_result,
+        "risk": risk_result,
+    }
 
 
 @app.post("/analyze-behavior")
