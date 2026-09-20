@@ -66,7 +66,7 @@ except ModuleNotFoundError:
         THREAT_INTELLIGENCE_TIMEOUT_SECONDS,
         URLHAUS_AUTH_KEY,
     )
-    from .schemas import AuthCredentials, BehaviorRequest, URLRequest
+    from .schemas import AuthCredentials, BehaviorRequest, BreachRequest, URLRequest
     from .services.anomaly_service import (
         AnomalyModelUnavailableError,
         AnomalyService,
