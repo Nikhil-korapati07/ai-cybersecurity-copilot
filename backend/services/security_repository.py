@@ -18,9 +18,12 @@ class SecurityRepository:
             "risk": {
                 "score": analysis["risk"]["score"],
                 "level": analysis["risk"]["level"],
+                "verdict_category": analysis["risk"].get("verdict_category"),
+                "reasons": analysis["risk"].get("reasons", []),
             },
             "local_ml": analysis["local_ml"],
             "threat_intelligence": analysis["threat_intelligence"],
+            "domain_intelligence": analysis.get("domain_intelligence"),
             "risk_factors": analysis["risk"]["factors"],
         }
         try:
@@ -55,5 +58,6 @@ class SecurityRepository:
             "risk": document.get("risk", {}),
             "local_ml": document.get("local_ml", {}),
             "threat_intelligence": document.get("threat_intelligence", {}),
+            "domain_intelligence": document.get("domain_intelligence"),
             "risk_factors": document.get("risk_factors", []),
         }

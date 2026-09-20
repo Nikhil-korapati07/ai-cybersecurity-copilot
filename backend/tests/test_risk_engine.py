@@ -41,15 +41,19 @@ class RiskEngineTests(unittest.TestCase):
         result = self.calculate(
             providers=[self.provider("google_safe_browsing", matched=True, malicious=True)]
         )
-        self.assertEqual(result["score"], 35)
-        self.assertEqual(result["level"], "MEDIUM")
+        # Phase 4: confirmed TI match => KNOWN_MALICIOUS with score floor 70
+        self.assertEqual(result["score"], 70)
+        self.assertEqual(result["level"], "HIGH")
+        self.assertEqual(result["verdict_category"], "KNOWN_MALICIOUS")
 
     def test_malicious_urlhaus_only(self):
         result = self.calculate(
             providers=[self.provider("urlhaus", matched=True, malicious=True)]
         )
-        self.assertEqual(result["score"], 25)
-        self.assertEqual(result["level"], "LOW")
+        # Phase 4: confirmed TI match => KNOWN_MALICIOUS with score floor 70
+        self.assertEqual(result["score"], 70)
+        self.assertEqual(result["level"], "HIGH")
+        self.assertEqual(result["verdict_category"], "KNOWN_MALICIOUS")
 
     def test_two_malicious_providers_are_higher_than_one(self):
         one = self.calculate(
@@ -61,9 +65,17 @@ class RiskEngineTests(unittest.TestCase):
                 self.provider("urlhaus", matched=True, malicious=True),
             ]
         )
-        self.assertGreater(two["score"], one["score"])
-        self.assertEqual(two["score"], 65)
+        # Phase 4: both cases floor to 70 (KNOWN_MALICIOUS); the
+        # agreement bonus remains visible as a distinct factor.
+        self.assertEqual(one["score"], 70)
+        self.assertEqual(two["score"], 70)
         self.assertEqual(len(two["factors"]), 3)
+        self.assertTrue(any(
+            f["type"] == "provider_agreement" for f in two["factors"]
+        ))
+        self.assertFalse(any(
+            f["type"] == "provider_agreement" for f in one["factors"]
+        ))
 
     def test_three_malicious_signals_are_high(self):
         result = self.calculate(
@@ -133,7 +145,8 @@ class RiskEngineTests(unittest.TestCase):
                 self.provider("urlhaus", matched=True, malicious=True),
             ]
         )
-        self.assertEqual(result["score"], 25)
+        # Phase 4: single counted factor (25) + confirmed-match floor 70
+        self.assertEqual(result["score"], 70)
         self.assertEqual(len([factor for factor in result["factors"] if factor["source"] == "urlhaus"]), 1)
 
     def test_unknown_malicious_providers_do_not_trigger_agreement(self):
@@ -143,7 +156,9 @@ class RiskEngineTests(unittest.TestCase):
                 self.provider("unknown_b", matched=True, malicious=True),
             ]
         )
-        self.assertEqual(result["score"], 0)
+        # Agreement bonus still requires recognized contributing
+        # providers; the confirmed-match floor applies independently.
+        self.assertEqual(result["score"], 70)
         self.assertFalse(
             any(factor["type"] == "provider_agreement" for factor in result["factors"])
         )

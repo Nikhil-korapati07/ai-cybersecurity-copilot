@@ -1,9 +1,15 @@
 import json
+import ssl
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from .base import ThreatIntelligenceProvider
+
+try:  # Mozilla CA bundle; fixes hosts whose chain is incomplete in the
+    import certifi  # OS trust store (e.g. SwissSign on Windows).
+except ImportError:  # pragma: no cover - certifi is a transitive dep
+    certifi = None
 
 
 def _normalize_urlhaus_online(value):
@@ -25,6 +31,24 @@ class URLhausProvider(ThreatIntelligenceProvider):
     def __init__(self, auth_key: str, timeout_seconds: float):
         super().__init__(timeout_seconds)
         self.auth_key = auth_key
+        self.ssl_context = self._build_ssl_context()
+
+    @staticmethod
+    def _build_ssl_context() -> ssl.SSLContext:
+        """Trust BOTH the OS store and the Mozilla/certifi bundle.
+
+        Strictly additive public-trust material: verification stays ON
+        with full hostname checking. This repairs providers whose CA
+        (e.g. SwissSign) is present in the Mozilla bundle but missing
+        from the local OS store, without disabling any TLS check.
+        """
+        context = ssl.create_default_context()
+        if certifi is not None:
+            try:
+                context.load_verify_locations(certifi.where())
+            except Exception:  # pragma: no cover - defensive
+                pass
+        return context
 
     @property
     def configured(self) -> bool:
@@ -50,7 +74,11 @@ class URLhausProvider(ThreatIntelligenceProvider):
         )
 
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with urlopen(
+                request,
+                timeout=self.timeout_seconds,
+                context=self.ssl_context,
+            ) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except HTTPError as error:
             status = "unavailable" if error.code == 429 or error.code >= 500 else "failed"

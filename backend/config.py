@@ -38,3 +38,11 @@ JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256").strip()
 JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 )
+
+# Phase 3 - domain intelligence layer (safe default: enabled).
+DOMAIN_INTEL_ENABLED = os.getenv(
+    "DOMAIN_INTEL_ENABLED", "true"
+).strip().lower() in {"1", "true", "yes", "on"}
+DOMAIN_INTEL_TIMEOUT_SECONDS = float(
+    os.getenv("DOMAIN_INTEL_TIMEOUT_SECONDS", "2")
+)

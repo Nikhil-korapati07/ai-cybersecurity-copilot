@@ -1,4 +1,5 @@
 import logging
+import re
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,7 +21,7 @@ try:
         THREAT_INTELLIGENCE_TIMEOUT_SECONDS,
         URLHAUS_AUTH_KEY,
     )
-    from schemas import AuthCredentials, BehaviorRequest, URLRequest
+    from schemas import AuthCredentials, BehaviorRequest, BreachRequest, URLRequest
     from services.anomaly_service import (
         AnomalyModelUnavailableError,
         AnomalyService,
@@ -110,8 +111,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 phishing_service = PhishingService(PHISHING_MODEL_PATH)
@@ -320,3 +321,173 @@ def history_endpoint(
 @app.post("/analyze-behavior")
 def analyze_behavior_endpoint(request: BehaviorRequest):
     return anomaly_service.analyze(request)
+
+
+# ============================================================
+# DATA BREACH CHECK ENDPOINT
+# ============================================================
+
+def validate_email(email: str) -> bool:
+    email_pattern = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    return bool(re.match(email_pattern, email))
+
+
+def check_email_breach(email: str):
+    email = email.strip().lower()
+
+    from urllib.parse import quote
+    from urllib.request import Request, urlopen
+    from urllib.error import HTTPError, URLError
+
+    encoded_email = quote(email, safe="")
+
+    api_url = (
+        "https://api.xposedornot.com/v1/check-email/"
+        f"{encoded_email}?details=true"
+    )
+
+    try:
+        api_request = Request(
+            api_url,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "AI-Cybersecurity-Copilot/1.0"
+            },
+            method="GET"
+        )
+
+        with urlopen(api_request, timeout=10) as response:
+            status_code = response.status
+            response_body = response.read().decode("utf-8")
+
+        import json
+        data = json.loads(response_body)
+
+        if status_code == 200 and data.get("status") == "success":
+            raw_breaches = data.get("breaches", [])
+
+            if (
+                isinstance(raw_breaches, list)
+                and len(raw_breaches) > 0
+                and isinstance(raw_breaches[0], list)
+            ):
+                breaches = raw_breaches[0]
+            else:
+                breaches = []
+
+            breaches = [str(breach) for breach in breaches if breach]
+
+            return {
+                "email": email,
+                "breach_status": "COMPROMISED" if breaches else "NO_KNOWN_BREACH",
+                "breaches_found": len(breaches),
+                "breaches": breaches,
+                "risk_level": "HIGH" if breaches else "LOW",
+                "verdict": (
+                    "Email appears in known breach records"
+                    if breaches
+                    else "No known breach exposure detected"
+                ),
+                "detection_engine": "XposedOrNot Live Breach Intelligence API",
+                "api_source": "XposedOrNot",
+                "live_check": True,
+            }
+
+        if data.get("Error") == "Not found" or data.get("error") == "Not found":
+            return {
+                "email": email,
+                "breach_status": "NO_KNOWN_BREACH",
+                "breaches_found": 0,
+                "breaches": [],
+                "risk_level": "LOW",
+                "verdict": "No known breach exposure detected",
+                "detection_engine": "XposedOrNot Live Breach Intelligence API",
+                "api_source": "XposedOrNot",
+                "live_check": True,
+            }
+
+        return {
+            "email": email,
+            "breach_status": "CHECK_FAILED",
+            "breaches_found": 0,
+            "breaches": [],
+            "risk_level": "UNKNOWN",
+            "verdict": "Breach check could not be completed",
+            "detection_engine": "XposedOrNot Live Breach Intelligence API",
+            "api_source": "XposedOrNot",
+            "live_check": False,
+            "error": "Unexpected response from breach intelligence API",
+        }
+
+    except HTTPError as error:
+        if error.code == 429:
+            return {
+                "email": email,
+                "breach_status": "RATE_LIMITED",
+                "breaches_found": 0,
+                "breaches": [],
+                "risk_level": "UNKNOWN",
+                "verdict": "Breach API rate limit reached. Please try again later.",
+                "detection_engine": "XposedOrNot Live Breach Intelligence API",
+                "api_source": "XposedOrNot",
+                "live_check": False,
+                "error": "HTTP 429 - Rate limit reached",
+            }
+
+        return {
+            "email": email,
+            "breach_status": "CHECK_FAILED",
+            "breaches_found": 0,
+            "breaches": [],
+            "risk_level": "UNKNOWN",
+            "verdict": "Breach check service returned an error",
+            "detection_engine": "XposedOrNot Live Breach Intelligence API",
+            "api_source": "XposedOrNot",
+            "live_check": False,
+            "error": f"XposedOrNot HTTP {error.code}",
+        }
+
+    except (URLError, TimeoutError) as error:
+        print("XposedOrNot API connection error:", error)
+
+        return {
+            "email": email,
+            "breach_status": "SERVICE_UNAVAILABLE",
+            "breaches_found": 0,
+            "breaches": [],
+            "risk_level": "UNKNOWN",
+            "verdict": "Breach intelligence service is temporarily unavailable",
+            "detection_engine": "XposedOrNot Live Breach Intelligence API",
+            "api_source": "XposedOrNot",
+            "live_check": False,
+            "error": "Could not connect to XposedOrNot",
+        }
+
+    except Exception as error:
+        print("Unexpected XposedOrNot API error:", error)
+
+        return {
+            "email": email,
+            "breach_status": "CHECK_FAILED",
+            "breaches_found": 0,
+            "breaches": [],
+            "risk_level": "UNKNOWN",
+            "verdict": "An unexpected error occurred during the breach check",
+            "detection_engine": "XposedOrNot Live Breach Intelligence API",
+            "api_source": "XposedOrNot",
+            "live_check": False,
+            "error": str(error),
+        }
+
+
+@app.post("/check-breach")
+def check_breach_endpoint(request: BreachRequest):
+    email = request.email.strip().lower()
+
+    if not email:
+        return {"error": "Email cannot be empty"}
+
+    if not validate_email(email):
+        return {"error": "Please enter a valid email address"}
+
+    return check_email_breach(email)

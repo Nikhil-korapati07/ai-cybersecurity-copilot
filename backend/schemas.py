@@ -9,6 +9,12 @@ class URLRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
 
 
+class BreachRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    email: str = Field(min_length=1, max_length=254)
+
+
 class BehaviorRequest(BaseModel):
     login_hour: float = Field(ge=0, le=23)
     login_frequency: float = Field(ge=0, le=10000)
@@ -37,9 +43,27 @@ class RiskSignal(BaseModel):
     matched: bool | None = None
 
 
+VerdictCategory = Literal[
+    "KNOWN_MALICIOUS",
+    "LIKELY_MALICIOUS",
+    "SUSPICIOUS",
+    "LOW_RISK",
+    "NO_KNOWN_THREAT",
+]
+
+
+class ReasonEntry(BaseModel):
+    source: str
+    signal: str
+    severity: Literal["HIGH", "MEDIUM", "LOW"]
+    message: str
+
+
 class RiskResult(BaseModel):
     score: int = Field(ge=0, le=100)
     level: Literal["LOW", "MEDIUM", "HIGH"]
+    verdict_category: VerdictCategory = "NO_KNOWN_THREAT"
+    reasons: list[ReasonEntry] = []
     factors: list[RiskFactor]
     signals: dict[str, RiskSignal]
 
@@ -67,3 +91,17 @@ class HistoryResponse(BaseModel):
     items: list[dict]
     limit: int
     offset: int
+
+
+class DomainIntelEvidence(BaseModel):
+    """Additive optional evidence block attached to /analyze-url.
+
+    Presence of this model documents the new optional
+    'domain_intelligence' response key. The endpoint intentionally has
+    no strict response_model so existing clients are unaffected.
+    """
+    status: Literal["success", "partial", "unavailable", "disabled"]
+    registrable_domain: str | None = None
+    brand_impersonation: dict | None = None
+    dns_liveness: dict | None = None
+    domain_age: dict | None = None

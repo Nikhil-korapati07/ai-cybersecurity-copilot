@@ -1,0 +1,250 @@
+from collections.abc import Mapping
+
+try:
+    from schemas import RiskFactor, RiskResult, RiskSignal
+except ModuleNotFoundError:
+    from ...schemas import RiskFactor, RiskResult, RiskSignal
+
+
+LOW_RISK_MAX = 29
+MEDIUM_RISK_MAX = 69
+
+MEDIUM_ML_CONTRIBUTION = 20
+HIGH_ML_CONTRIBUTION = 35
+GOOGLE_SAFE_BROWSING_CONTRIBUTION = 35
+URLHAUS_CONTRIBUTION = 25
+AGREEMENT_BONUS = 5
+
+
+class UnifiedRiskEngine:
+    def calculate(
+        self,
+        local_ml: Mapping,
+        threat_intelligence: Mapping,
+        domain_intelligence: Mapping | None = None,
+    ) -> dict:
+        score = 0
+        factors = []
+        signals = {}
+        seen_providers = set()
+
+        ml_level = str(local_ml.get("risk_level", "")).upper()
+        if ml_level == "HIGH":
+            ml_contribution = HIGH_ML_CONTRIBUTION
+            classification = "high_risk"
+            severity = "high"
+            message = "Local phishing model classified the URL as high risk."
+        elif ml_level == "MEDIUM":
+            ml_contribution = MEDIUM_ML_CONTRIBUTION
+            classification = "suspicious"
+            severity = "medium"
+            message = "Local phishing model classified the URL as suspicious."
+        elif ml_level == "LOW":
+            ml_contribution = 0
+            classification = "low_risk"
+            severity = "low"
+            message = "Local phishing model classified the URL as low risk."
+        else:
+            ml_contribution = 0
+            classification = "unknown"
+            severity = "low"
+            message = "Local phishing model risk level was unavailable or invalid."
+
+        signals["phishing_ml"] = RiskSignal(
+            available=ml_level in {"LOW", "MEDIUM", "HIGH"},
+            classification=classification,
+            contribution=ml_contribution,
+        )
+        if ml_contribution:
+            factors.append(
+                RiskFactor(
+                    source="phishing_ml",
+                    type="local_ml",
+                    severity=severity,
+                    contribution=ml_contribution,
+                    message=message,
+                )
+            )
+            score += ml_contribution
+
+        provider_matches = 0
+        for provider in threat_intelligence.get("providers", []):
+            provider_name = str(provider.get("provider", "unknown"))
+            if provider_name in seen_providers:
+                continue
+            seen_providers.add(provider_name)
+            status = str(provider.get("status", "error"))
+            matched = provider.get("matched") is True
+            malicious = provider.get("is_malicious") is True
+            provider_contribution = self._provider_contribution(provider_name)
+            is_positive = (
+                status == "success"
+                and matched
+                and malicious
+                and provider_contribution > 0
+            )
+
+            signals[provider_name] = RiskSignal(
+                available=status == "success",
+                status=status,
+                matched=provider.get("matched")
+                if isinstance(provider.get("matched"), bool)
+                else None,
+                contribution=provider_contribution if is_positive else 0,
+            )
+            if not is_positive:
+                continue
+
+            provider_matches += 1
+            score += provider_contribution
+            factors.append(
+                RiskFactor(
+                    source=provider_name,
+                    type="threat_intelligence",
+                    severity="high",
+                    contribution=provider_contribution,
+                    message=f"{provider_name} reported a malicious match.",
+                )
+            )
+
+        if provider_matches >= 2:
+            score += AGREEMENT_BONUS
+            factors.append(
+                RiskFactor(
+                    source="threat_intelligence",
+                    type="provider_agreement",
+                    severity="high",
+                    contribution=AGREEMENT_BONUS,
+                    message="Multiple independent threat-intelligence providers reported a match.",
+                )
+            )
+
+        score += self._domain_intel_contribution(
+            domain_intelligence, signals, factors
+        )
+
+        score = max(0, min(score, 100))
+        result = RiskResult(
+            score=score,
+            level=self.level_for_score(score),
+            factors=factors,
+            signals=signals,
+        )
+        return result.model_dump()
+
+    @staticmethod
+    def _domain_intel_contribution(domain_intelligence, signals, factors):
+        """Phase-3 domain-intelligence contributions.
+
+        Approved weights: NXDOMAIN +15, age <30d +15, age 30-90d +8,
+        brand impersonation +20 (+5 when confirmed punycode homograph).
+        Missing/unavailable data contributes ZERO and never reduces
+        risk ("no data" != safe).
+        """
+        added = 0
+        if not isinstance(domain_intelligence, Mapping):
+            return 0
+
+        dns = domain_intelligence.get("dns_liveness") or {}
+        if (
+            isinstance(dns, Mapping)
+            and dns.get("status") == "success"
+            and dns.get("resolves") is False
+        ):
+            contribution = 15
+            added += contribution
+            signals["domain_dns"] = RiskSignal(
+                available=True, status="success", matched=True,
+                contribution=contribution,
+            )
+            factors.append(
+                RiskFactor(
+                    source="domain_dns",
+                    type="domain_intelligence",
+                    severity="high",
+                    contribution=contribution,
+                    message="Domain does not resolve (NXDOMAIN).",
+                )
+            )
+
+        age = domain_intelligence.get("domain_age") or {}
+        if (
+            isinstance(age, Mapping)
+            and age.get("status") == "success"
+            and isinstance(age.get("domain_age_days"), int)
+        ):
+            days = age["domain_age_days"]
+            band = age.get("age_band")
+            if days < 30:
+                contribution = 15
+                message = f"Domain registered {days} day(s) ago (new domain)."
+                severity = "high"
+            elif days < 90:
+                contribution = 8
+                message = f"Domain registered {days} day(s) ago."
+                severity = "medium"
+            else:
+                contribution = 0
+                message = ""
+                severity = "low"
+            signals["domain_age"] = RiskSignal(
+                available=True, status="success",
+                matched=bool(contribution), contribution=contribution,
+            )
+            if contribution:
+                added += contribution
+                factors.append(
+                    RiskFactor(
+                        source="domain_age",
+                        type="domain_intelligence",
+                        severity=severity,
+                        contribution=contribution,
+                        message=message,
+                    )
+                )
+
+        brand = domain_intelligence.get("brand_impersonation") or {}
+        if (
+            isinstance(brand, Mapping)
+            and brand.get("status") == "success"
+            and brand.get("impersonates")
+        ):
+            contribution = 20
+            method = str(brand.get("method") or "")
+            if brand.get("punycode_brand_impersonation"):
+                contribution += 5
+            added += contribution
+            signals["brand_impersonation"] = RiskSignal(
+                available=True, status="success", matched=True,
+                contribution=contribution,
+            )
+            factors.append(
+                RiskFactor(
+                    source="brand_impersonation",
+                    type="domain_intelligence",
+                    severity="high",
+                    contribution=contribution,
+                    message=(
+                        f"Impersonates protected brand "
+                        f"'{brand['impersonates']}' ({method})."
+                    ),
+                )
+            )
+        return added
+
+    @staticmethod
+    def level_for_score(score: int) -> str:
+        bounded_score = max(0, min(int(score), 100))
+        if bounded_score <= LOW_RISK_MAX:
+            return "LOW"
+        if bounded_score <= MEDIUM_RISK_MAX:
+            return "MEDIUM"
+        return "HIGH"
+
+    @staticmethod
+    def _provider_contribution(provider_name: str) -> int:
+        contributions = {
+            "google_safe_browsing": GOOGLE_SAFE_BROWSING_CONTRIBUTION,
+            "urlhaus": URLHAUS_CONTRIBUTION,
+        }
+        return contributions.get(provider_name, 0)
