@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+
+:root { color-scheme: light; font-family: "Segoe UI", "Trebuchet MS", sans-serif; color: #172b27; background: #f4f7f4; }
+body { margin: 0; padding: 30px 18px; }
+.settings-shell { width: min(100%, 560px); margin: 24px auto; padding: 25px; border: 1px solid #dbe4df; border-radius: 8px; background: #fff; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 25px; }
+.brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: #143f35; color: #e7f3eb; font-family: Georgia, serif; font-size: 20px; font-weight: 700; }
+.eyebrow { margin: 0 0 3px; color: #61736c; font-size: 10px; font-weight: 800; letter-spacing: 0.08em; }
+h1 { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 25px; font-weight: 500; }
+label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 700; }
+input { width: 100%; padding: 11px 12px; border: 1px solid #bdcbc3; border-radius: 5px; color: #172b27; background: #fbfcfb; font: inherit; }
+input:focus { border-color: #14785d; outline: 2px solid #c6e5d7; }
+.hint, .permission-note { color: #61736c; font-size: 12px; line-height: 1.55; }
+.hint { margin: 8px 0 17px; }
+code { color: #245947; font-family: Consolas, monospace; font-size: 0.95em; }
+button { padding: 9px 13px; border: 1px solid #143f35; border-radius: 5px; color: #fff; background: #143f35; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+button:hover { background: #1c5b49; }
+#feedback { min-height: 18px; margin: 11px 0 0; color: #17674f; font-size: 12px; }
+#feedback.error { color: #a43134; }
+.permission-note { margin: 24px 0 0; padding-top: 15px; border-top: 1px solid #e2e9e5; }
+.auth-section { margin-top: 25px; padding-top: 18px; border-top: 1px solid #e2e9e5; }
+.auth-section h2 { margin: 0 0 7px; font-family: Georgia, "Times New Roman", serif; font-size: 19px; font-weight: 500; }
+.auth-section label { margin-top: 12px; }
+.secondary-button { margin-left: 7px; border-color: #bdcbc3; color: #245947; background: #fff; }
+button[hidden] { display: none; }

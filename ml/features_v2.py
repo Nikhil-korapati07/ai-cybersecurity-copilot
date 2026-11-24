@@ -82,6 +82,29 @@ SECOND_LEVEL_TLDS = {
     "com.eg", "com.ng", "com.gh", "co.ke",
 }
 
+LEGITIMATE_DEEP_LINK_PATHS = (
+    "/login",
+    "/signin",
+    "/auth/login",
+    "/auth/signin",
+    "/account",
+    "/account/settings",
+    "/dashboard",
+    "/profile",
+    "/settings",
+    "/preferences",
+    "/help",
+    "/support",
+    "/docs",
+    "/products",
+    "/products/item",
+    "/cart",
+    "/checkout",
+    "/search?q=test",
+    "/docs/getting-started",
+    "/support/contact",
+)
+
 
 def strip_www(hostname: str) -> str:
     """Remove a single leading 'www.' label (representation invariance)."""
@@ -229,18 +252,18 @@ def apex_root_variant(url: str):
 
 
 def benign_deep_link_variants(url: str):
-    """Canonical benign deep-link shapes for reputable domains.
+    """Return ordinary deep-link shapes for a legitimate training URL.
 
-    Corrects a PhiUSIIL coverage gap: legitimate URLs in the dataset
-    almost always carry long multi-segment paths, so short paths such
-    as '/search?q=test' were read as phishing. Search/deep links on
-    reputable domains are among the most common benign URL shapes.
-    Legitimate-class augmentation ONLY.
+    The upstream legitimate class contains root URLs but no non-root
+    paths. Generate common application and content paths for each
+    legitimate training hostname; this does not whitelist domains or
+    change the feature representation. Called on the training split
+    only.
     """
     scheme, host = _host_and_scheme(url)
     if not host:
         return []
-    return [f"{scheme}://{host}/search?q=test"]
+    return [f"{scheme}://{host}{path}" for path in LEGITIMATE_DEEP_LINK_PATHS]
 
 
 def variation_augment(url: str):

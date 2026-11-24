@@ -70,9 +70,19 @@ def check_dns_liveness(registrable: str, timeout_seconds: float = 2.0) -> dict:
         except concurrent.futures.TimeoutError:
             return {**base, "status": "unavailable",
                     "error": "dns timeout"}
-        except socket.gaierror:
-            # NXDOMAIN or resolver refusal: a definitive negative.
-            return {**base, "status": "success", "resolves": False}
+        except socket.gaierror as error:
+            no_name_codes = {
+                code
+                for code in (
+                    getattr(socket, "EAI_NONAME", None),
+                    getattr(socket, "EAI_NODATA", None),
+                )
+                if code is not None
+            }
+            if error.errno in no_name_codes:
+                return {**base, "status": "success", "resolves": False}
+            return {**base, "status": "unavailable",
+                    "error": "dns resolution failed"}
         except OSError as error:
             return {**base, "status": "unavailable",
                     "error": type(error).__name__}

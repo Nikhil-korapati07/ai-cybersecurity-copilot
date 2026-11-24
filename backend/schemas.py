@@ -73,11 +73,13 @@ class AuthCredentials(BaseModel):
 
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024)
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class UserResponse(BaseModel):
     id: str
     email: str
+    full_name: str | None = None
     created_at: str
 
 
@@ -91,6 +93,32 @@ class HistoryResponse(BaseModel):
     items: list[dict]
     limit: int
     offset: int
+
+
+class CopilotQuestion(BaseModel):
+    question: str = Field(min_length=2, max_length=500)
+    conversation: list[dict] = Field(default_factory=list)
+
+
+class CopilotAnswer(BaseModel):
+    answer: str
+    sources: list[dict]
+    unavailable_data: list[str]
+    recommendations: list[dict]
+    intent: str | None = None
+    grounded: bool = True
+
+
+class DashboardSummary(BaseModel):
+    sample_size: int
+    truncated: bool
+    url_analyses: int
+    high_risk_records: int
+    recent_threats: list[dict]
+    latest_url_risk: dict | None = None
+    latest_breach_status: dict | None = None
+    anomaly_detections: int
+    trend: list[dict]
 
 
 class DomainIntelEvidence(BaseModel):

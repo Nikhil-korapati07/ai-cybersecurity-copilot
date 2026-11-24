@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cyber Copilot</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup-shell">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true">C</div>
+        <div class="brand-name">CYBER COPILOT</div>
+        <button class="icon-button" id="settings" type="button" aria-label="Backend settings" title="Backend settings">&#9881;</button>
+      </header>
+
+      <section class="site-block" aria-live="polite">
+        <div class="eyebrow">ACTIVE TAB</div>
+        <div class="site-host" id="site-host">Checking tab...</div>
+      </section>
+
+      <section class="status-panel status-unknown" id="status-panel" aria-live="polite">
+        <div class="status-line">
+          <span class="status-dot" aria-hidden="true"></span>
+          <div>
+            <div class="status-label" id="status-label">Checking</div>
+            <div class="status-caption" id="status-caption">Waiting for analysis</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="result-grid" id="result-grid" hidden>
+        <div class="metric">
+          <span class="metric-label">Risk score</span>
+          <strong class="metric-value" id="risk-score">--</strong>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Phishing model</span>
+          <strong class="metric-value" id="phishing-level">Unavailable</strong>
+        </div>
+        <div class="metric metric-wide">
+          <span class="metric-label">Domain intelligence</span>
+          <strong class="metric-value" id="domain-status">Unavailable</strong>
+        </div>
+      </section>
+
+      <p class="evidence" id="evidence" hidden></p>
+      <button class="details-toggle" id="details-toggle" type="button" hidden>View details</button>
+      <section class="details" id="details" hidden></section>
+
+      <section class="error-panel" id="error-panel" hidden>
+        <p id="error-message"></p>
+        <button class="retry-button" id="retry" type="button">Retry analysis</button>
+      </section>
+
+      <footer class="footer">
+        <span id="last-checked">No classification until a valid web URL is analyzed</span>
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

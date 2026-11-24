@@ -40,3 +40,6 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+
+# ML experimental candidate artifacts (preserve production models)
+ml/phishing_model_candidate*.joblib

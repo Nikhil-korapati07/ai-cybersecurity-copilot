@@ -78,6 +78,7 @@ class AuthService:
         return {
             "id": str(user["_id"]),
             "email": user["email"],
+            "full_name": user.get("full_name"),
             "created_at": str(created_at),
         }
 
@@ -89,12 +90,14 @@ class AuthService:
         except Exception as error:
             raise DatabaseUnavailableError("Database is unavailable") from error
 
-    def register(self, email: str, password: str) -> dict:
+    def register(self, email: str, password: str, full_name: str | None = None) -> dict:
         normalized_email = self.validate_credentials(email, password)
+        normalized_name = (full_name or "").strip()
         now = datetime.now(timezone.utc)
         document = {
             "email": normalized_email,
             "password_hash": hash_password(password),
+            "full_name": normalized_name or None,
             "created_at": now,
             "updated_at": now,
         }

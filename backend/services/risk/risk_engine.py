@@ -28,7 +28,7 @@ except ModuleNotFoundError:
     from ...schemas import RiskFactor, RiskResult, RiskSignal
 
 
-LOW_RISK_MAX = 29
+LOW_RISK_MAX = 30
 MEDIUM_RISK_MAX = 69
 
 MEDIUM_ML_CONTRIBUTION = 20
@@ -195,9 +195,11 @@ class UnifiedRiskEngine:
         # Verdict precedence (highest wins).
         if confirmed_ti:
             verdict = "KNOWN_MALICIOUS"
-        elif homograph or raw_score >= 70 or (ml_level == "HIGH" and corroborated):
+        elif homograph or raw_score >= 70:
             verdict = "LIKELY_MALICIOUS"
-        elif score >= 30:
+        elif ml_level == "HIGH" and corroborated:
+            verdict = "LIKELY_MALICIOUS"
+        elif score > LOW_RISK_MAX:
             verdict = "SUSPICIOUS"
         elif score >= 1:
             verdict = "LOW_RISK"

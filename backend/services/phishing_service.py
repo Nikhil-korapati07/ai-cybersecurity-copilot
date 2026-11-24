@@ -277,7 +277,6 @@ class PhishingService:
             raise InvalidURLError(
                 "URL must use HTTP or HTTPS and include a hostname"
             )
-
         return normalized
 
     # -----------------------------------------------------------

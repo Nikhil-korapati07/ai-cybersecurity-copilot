@@ -56,6 +56,21 @@ class BreachTests(unittest.TestCase):
         self.assertEqual(body["breaches_found"], 1)
         self.assertEqual(body["breaches"], ["1Win"])
 
+    def test_unexpected_upstream_error_is_redacted(self):
+        with patch(
+            "backend.main.urlopen",
+            side_effect=RuntimeError("upstream URL included private credentials"),
+        ):
+            response = TestClient(app).post(
+                "/check-breach",
+                json={"email": "user@example.com"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["breach_status"], "CHECK_FAILED")
+        self.assertNotIn("private credentials", response.text)
+
 
 if __name__ == "__main__":
     unittest.main()

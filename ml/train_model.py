@@ -9,8 +9,9 @@ Improvements over v1 (ml/train_model_v1.py):
   * DOMAIN-LEVEL train/test split: no registrable domain appears in both
     train and test (v1 used a row-level split, which hid representation
     artifacts behind same-domain leakage).
-  * URL-VARIATION AUGMENTATION on the training split only (www-flip and
-    trailing-slash flips; scheme is deliberately never flipped).
+    * URL-VARIATION AUGMENTATION on the training split only (www-flip and
+        trailing-slash flips; scheme is deliberately never flipped), plus
+        ordinary deep-link paths on legitimate training URLs.
   * PROBABILITY CALIBRATION (CalibratedClassifierCV, sigmoid) to remove
     the ~99/100% saturation of the raw Random Forest.
   * ACCEPTANCE GATES evaluated before the model is saved:
@@ -31,6 +32,7 @@ from datetime import datetime, timezone
 import joblib
 import numpy as np
 import pandas as pd
+from urllib.parse import urlparse
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import RandomForestClassifier
 
@@ -54,13 +56,16 @@ RANDOM_STATE = 42
 SAMPLE_PER_CLASS = 90_000        # base sample before augmentation
 TEST_DOMAIN_FRACTION = 0.20      # domain-level holdout fraction
 MAX_AUGMENT_PER_CLASS = 30_000   # cap on generated variants per class
+MAX_DEEP_LINK_HOSTS = 128        # diverse legitimate hosts; keep other augmentation
 N_ESTIMATORS = 200
 MAX_DEPTH = 18
 CALIBRATION_FOLDS = 3
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-MODEL_PATH = os.path.join(_SCRIPT_DIR, "phishing_model.joblib")
-TEST_DOMAINS_PATH = os.path.join(_SCRIPT_DIR, "test_domains_v2.json")
+# Training this pipeline produces a reviewable candidate, never the live
+# production artifact. Promotion requires a separate explicit operation.
+MODEL_PATH = os.path.join(_SCRIPT_DIR, "phishing_model_candidate.joblib")
+TEST_DOMAINS_PATH = os.path.join(_SCRIPT_DIR, "test_domains_v2_candidate.json")
 
 # Synthetic phishing-style URLs (test strings only; never visited).
 T3_SYNTHETIC_PHISHING = [
@@ -173,6 +178,10 @@ sample["rd"] = sample["URL"].map(lambda u: registrable_domain(
 ))
 print(f"\nTraining pool: {len(sample)} rows "
       f"({sample['rd'].nunique()} unique registrable domains)")
+base_class_counts = {
+    str(label): int(count)
+    for label, count in sample["label"].value_counts().sort_index().items()
+}
 
 # ============================================================
 # 3. DOMAIN-LEVEL SPLIT (no domain in both train and test)
@@ -223,18 +232,18 @@ print(f"Train matrix: {X_train.shape}, Test matrix: {X_test.shape}")
 # ============================================================
 
 print("\nApplying augmentation (representation flips, apex-root, "
-      "benign deep-links)...")
+    "legitimate application deep-links)...")
 aug_urls, aug_labels = [], []
 seen_aug = set()
 counts = {0: 0, 1: 0}
+deep_link_hosts = set()
+deep_link_augmentation_count = 0
 for url, label in zip(train_df["URL"], y_train):
     if counts[label] >= MAX_AUGMENT_PER_CLASS:
         continue
     normalized = normalize(url)
     variants = list(variation_augment(normalized))
     variants += apex_root_variant(normalized)
-    if label == 1:
-        variants += benign_deep_link_variants(normalized)
     for variant in variants:
         if variant in seen_aug:
             continue
@@ -242,6 +251,26 @@ for url, label in zip(train_df["URL"], y_train):
         aug_urls.append(variant)
         aug_labels.append(label)
         counts[label] += 1
+
+    if label == 1:
+        hostname = urlparse(normalized).hostname
+        if (
+            hostname
+            and hostname not in deep_link_hosts
+            and len(deep_link_hosts) < MAX_DEEP_LINK_HOSTS
+            and counts[label] < MAX_AUGMENT_PER_CLASS
+        ):
+            deep_link_hosts.add(hostname)
+            for variant in benign_deep_link_variants(normalized):
+                if variant in seen_aug:
+                    continue
+                seen_aug.add(variant)
+                aug_urls.append(variant)
+                aug_labels.append(label)
+                counts[label] += 1
+                deep_link_augmentation_count += 1
+                if counts[label] >= MAX_AUGMENT_PER_CLASS:
+                    break
 
 if aug_urls:
     X_aug = np.array(
@@ -255,6 +284,15 @@ else:
 print(f"Augmentation added {len(aug_urls)} variants "
       f"(phish={counts[0]}, legit={counts[1]}) -> "
       f"{X_train_full.shape[0]} training rows")
+augmented_class_counts = {str(label): int(counts[label]) for label in (0, 1)}
+final_class_counts = {
+    str(label): int(count)
+    for label, count in zip(*np.unique(y_train_full, return_counts=True))
+}
+print("Base sampled class counts:", base_class_counts)
+print("Augmentation class counts:", augmented_class_counts)
+print("Legitimate deep-link variants added:", deep_link_augmentation_count)
+print("Final training class counts:", final_class_counts)
 
 # ============================================================
 # 6. TRAIN CALIBRATED RANDOM FOREST
@@ -356,7 +394,15 @@ package = {
         "split": "domain-level (registrable domain, no overlap)",
         "train_rows": int(X_train_full.shape[0]),
         "test_rows": int(X_test.shape[0]),
-        "augmentation": "www-flip + trailing-slash flip (train only)",
+        "augmentation": (
+            "www-flip + trailing-slash flip + apex-root + 20 ordinary "
+            "legitimate deep-link paths (train only)"
+        ),
+        "base_sample_class_counts": base_class_counts,
+        "augmentation_class_counts": augmented_class_counts,
+        "legitimate_deep_link_augmentation_count": deep_link_augmentation_count,
+        "legitimate_deep_link_host_count": len(deep_link_hosts),
+        "final_train_class_counts": final_class_counts,
         "calibration": f"sigmoid, cv={CALIBRATION_FOLDS}",
         "metrics_t1": m_t1,
         "t2_legit_predicted": t2_legit,
@@ -370,7 +416,7 @@ with open(TEST_DOMAINS_PATH, "w") as fh:
     json.dump({"train_domains": train_domains}, fh)
 
 print("\n" + "=" * 64)
-print("MODEL V2 SAVED:", MODEL_PATH)
+print("CANDIDATE MODEL V2 SAVED:", MODEL_PATH)
 print("Test-domain artifact:", TEST_DOMAINS_PATH)
-print("ALL ACCEPTANCE GATES PASSED")
+print("ALL ACCEPTANCE GATES PASSED; production model was not overwritten")
 print("=" * 64)

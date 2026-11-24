@@ -117,10 +117,12 @@ class RiskEngineTests(unittest.TestCase):
         self.assertGreaterEqual(result["score"], 0)
 
     def test_thresholds(self):
-        self.assertEqual(self.engine.level_for_score(29), "LOW")
-        self.assertEqual(self.engine.level_for_score(30), "MEDIUM")
+        self.assertEqual(self.engine.level_for_score(0), "LOW")
+        self.assertEqual(self.engine.level_for_score(30), "LOW")
+        self.assertEqual(self.engine.level_for_score(31), "MEDIUM")
         self.assertEqual(self.engine.level_for_score(69), "MEDIUM")
         self.assertEqual(self.engine.level_for_score(70), "HIGH")
+        self.assertEqual(self.engine.level_for_score(100), "HIGH")
 
     def test_same_evidence_produces_same_result(self):
         providers = [self.provider("urlhaus", matched=True, malicious=True)]

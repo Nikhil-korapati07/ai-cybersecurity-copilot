@@ -147,6 +147,15 @@ class DnsProviderTests(unittest.TestCase):
         self.assertFalse(result["resolves"])
         self.assertNotIn("resolves_private", result)
 
+    def test_transient_resolver_failure_is_unavailable_not_nxdomain(self):
+        with patch(
+            "backend.services.domain_intelligence.dns_provider._resolve",
+            side_effect=socket.gaierror(socket.EAI_AGAIN, "temporary failure"),
+        ):
+            result = check_dns_liveness("example.com")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertNotIn("resolves", result)
+
     # 10. normal resolving domain (live but benign; stdlib resolver)
     def test_resolving_domain(self):
         result = check_dns_liveness("github.com", timeout_seconds=3)
@@ -376,7 +385,7 @@ class RiskEngineIntegrationTests(unittest.TestCase):
         )
         # Factor contributes 15; Phase-4 NXDOMAIN floor raises score to 30
         self.assertEqual(result["score"], 30)
-        self.assertEqual(result["verdict_category"], "SUSPICIOUS")
+        self.assertEqual(result["verdict_category"], "LOW_RISK")
         sources = {f["source"]: f["contribution"] for f in result["factors"]}
         self.assertEqual(sources.get("domain_dns"), 15)
 
@@ -410,7 +419,7 @@ class RiskEngineIntegrationTests(unittest.TestCase):
         )
         # Factor contributes 20; Phase-4 impersonation floor raises to 30
         self.assertEqual(result["score"], 30)
-        self.assertEqual(result["verdict_category"], "SUSPICIOUS")
+        self.assertEqual(result["verdict_category"], "LOW_RISK")
         sources = {f["source"]: f["contribution"] for f in result["factors"]}
         self.assertEqual(sources.get("brand_impersonation"), 20)
 
@@ -501,6 +510,30 @@ class ApiIntegrationTests(unittest.TestCase):
         body = response.json()
         factor_sources = {f["source"] for f in body["risk"]["factors"]}
         self.assertIn("brand_impersonation", factor_sources)
+
+    def test_url_userinfo_is_redacted_from_providers_and_response(self):
+        observed = {}
+
+        class CapturingTI:
+            @staticmethod
+            def check(url):
+                observed["url"] = url
+                return {"status": "not_configured", "providers": []}
+
+        with patch.object(main, "threat_intelligence_service", CapturingTI()), patch.object(
+            main.domain_intelligence_service,
+            "analyze",
+            return_value={"status": "disabled"},
+        ):
+            response = self.client.post(
+                "/analyze-url",
+                json={"url": "https://account:private@example.com/login"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(observed["url"], "https://example.com/login")
+        self.assertEqual(response.json()["url"], "https://example.com/login")
+        self.assertNotIn("private", response.text)
 
 
 if __name__ == "__main__":

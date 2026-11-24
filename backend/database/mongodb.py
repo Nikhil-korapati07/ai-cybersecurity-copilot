@@ -1,5 +1,10 @@
 import logging
 
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
 from pymongo import ASCENDING, DESCENDING, MongoClient
 from pymongo.errors import PyMongoError
 
@@ -28,11 +33,15 @@ class MongoDatabase:
             return self.database
 
         try:
+            client_kwargs = {
+                "serverSelectionTimeoutMS": self.server_selection_timeout_ms,
+            }
+            if certifi is not None:
+                client_kwargs["tlsCAFile"] = certifi.where()
+
             self.client = MongoClient(
                 self.uri,
-                serverSelectionTimeoutMS=self.server_selection_timeout_ms,
-                connectTimeoutMS=self.server_selection_timeout_ms,
-                socketTimeoutMS=self.server_selection_timeout_ms,
+                **client_kwargs,
             )
             self.client.admin.command("ping")
             self.database = self.client[self.database_name]

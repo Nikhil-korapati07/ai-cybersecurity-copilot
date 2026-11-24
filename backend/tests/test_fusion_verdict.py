@@ -130,8 +130,8 @@ class FusionVerdictTests(unittest.TestCase):
             "status": "success", "impersonates": "paypal",
             "method": "containment"}))
         self.assertEqual(r["score"], 30)          # floor applied (raw 20)
-        self.assertEqual(r["level"], "MEDIUM")
-        self.assertEqual(r["verdict_category"], "SUSPICIOUS")
+        self.assertEqual(r["level"], "LOW")
+        self.assertEqual(r["verdict_category"], "LOW_RISK")
         signals = [(x["source"], x["signal"]) for x in r["reasons"]]
         self.assertIn(("DOMAIN_INTELLIGENCE", "BRAND_IMPERSONATION"),
                       signals)
@@ -155,8 +155,8 @@ class FusionVerdictTests(unittest.TestCase):
             "status": "success", "domain_age_days": 3,
             "age_band": "severe_new"}))
         self.assertEqual(r["score"], 30)          # floor applied (raw 15)
-        self.assertEqual(r["level"], "MEDIUM")
-        self.assertEqual(r["verdict_category"], "SUSPICIOUS")
+        self.assertEqual(r["level"], "LOW")
+        self.assertEqual(r["verdict_category"], "LOW_RISK")
 
     # 10. domain 7-30 days -> NO automatic suspicious floor
     def test_10_domain_7_to_30_days_no_floor(self):
@@ -172,8 +172,8 @@ class FusionVerdictTests(unittest.TestCase):
         r = self.calc(di=di_with(dns_liveness={
             "status": "success", "resolves": False}))
         self.assertEqual(r["score"], 30)          # floor applied (raw 15)
-        self.assertEqual(r["level"], "MEDIUM")
-        self.assertEqual(r["verdict_category"], "SUSPICIOUS")
+        self.assertEqual(r["level"], "LOW")
+        self.assertEqual(r["verdict_category"], "LOW_RISK")
         signals = [(x["source"], x["signal"]) for x in r["reasons"]]
         self.assertIn(("DOMAIN_INTELLIGENCE", "NXDOMAIN"), signals)
 

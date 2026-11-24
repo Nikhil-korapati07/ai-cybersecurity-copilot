@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cyber Copilot Settings</title>
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <main class="settings-shell">
+      <header>
+        <div class="brand-mark" aria-hidden="true">C</div>
+        <div>
+          <p class="eyebrow">CYBER COPILOT</p>
+          <h1>Backend connection</h1>
+        </div>
+      </header>
+      <form id="settings-form">
+        <label for="api-base-url">API base URL</label>
+        <input id="api-base-url" name="apiBaseUrl" type="url" required spellcheck="false" autocomplete="url">
+        <p class="hint">The extension sends URLs to this server’s existing <code>/analyze-url</code> endpoint. Default: <code>http://127.0.0.1:8000</code>.</p>
+        <button type="submit">Save connection</button>
+        <p id="feedback" role="status" aria-live="polite"></p>
+      </form>
+      <section class="auth-section" aria-labelledby="auth-heading">
+        <h2 id="auth-heading">Optional account sign-in</h2>
+        <p class="hint">Sign in with the same Cyber Copilot account used by the dashboard to include extension scans in your private live activity. Passwords are not stored.</p>
+        <form id="login-form">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username" required>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <button type="submit">Sign in</button>
+          <button id="logout" type="button" class="secondary-button" hidden>Sign out</button>
+          <p id="auth-feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <p class="permission-note">Changing to a different server requests access to that server’s host only. The extension does not read page contents, forms, or cookies.</p>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

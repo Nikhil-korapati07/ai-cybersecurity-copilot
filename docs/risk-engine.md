@@ -24,8 +24,8 @@ The score is clamped to the inclusive range `0..100`. Each provider contributes 
 
 ## Thresholds
 
-- `0-29`: `LOW`
-- `30-69`: `MEDIUM`
+- `0-30`: `LOW`
+- `31-69`: `MEDIUM`
 - `70-100`: `HIGH`
 
 ## Provider states

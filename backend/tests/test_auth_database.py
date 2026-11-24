@@ -9,6 +9,7 @@ from pymongo.errors import ServerSelectionTimeoutError
 
 import backend.main as main
 from backend.database import DatabaseNotConfiguredError, MongoDatabase
+from backend.services.security_repository import SecurityRepository
 
 
 class InsertResult:
@@ -44,6 +45,7 @@ class FakeCollection:
         if any(
             item.get("email") == document.get("email")
             for item in self.documents
+            if "email" in document
         ):
             from pymongo.errors import DuplicateKeyError
 
@@ -68,9 +70,36 @@ class FakeCollection:
             [
                 dict(document)
                 for document in self.documents
-                if all(document.get(key) == value for key, value in query.items())
+                if _matches_query(document, query)
             ]
         )
+
+    def count_documents(self, query):
+        return sum(
+            1
+            for document in self.documents
+            if _matches_query(document, query)
+        )
+
+
+def _nested_value(document, path):
+    value = document
+    for part in path.split("."):
+        if not isinstance(value, dict):
+            return None
+        value = value.get(part)
+    return value
+
+
+def _matches_query(document, query):
+    for key, expected in query.items():
+        actual = _nested_value(document, key)
+        if isinstance(expected, dict) and "$in" in expected:
+            if actual not in expected["$in"]:
+                return False
+        elif actual != expected:
+            return False
+    return True
 
 
 class FakeDatabase:
@@ -323,6 +352,19 @@ class AuthDatabaseTests(unittest.TestCase):
         self.assertEqual(response.json()["items"][0]["url"], "https://example1.com")
         self.assertEqual(response.json()["items"][1]["url"], "https://example0.com")
 
+    def test_security_repository_serializes_timezone_information_without_shifting_instants(self):
+        aware = datetime(2026, 9, 29, 12, 0, tzinfo=timezone.utc)
+        aware_serialized = SecurityRepository._serialize({"_id": ObjectId(), "user_id": ObjectId(), "created_at": aware})
+        self.assertEqual(aware_serialized["created_at"], "2026-09-29T12:00:00+00:00")
+
+        naive = datetime(2026, 9, 29, 12, 0)
+        naive_serialized = SecurityRepository._serialize({"_id": ObjectId(), "user_id": ObjectId(), "created_at": naive})
+        self.assertEqual(naive_serialized["created_at"], "2026-09-29T12:00:00+00:00")
+        self.assertIn("+00:00", naive_serialized["created_at"])
+
+        historical = SecurityRepository._serialize({"_id": ObjectId(), "user_id": ObjectId(), "created_at": "2026-09-29T12:00:00"})
+        self.assertEqual(historical["created_at"], "2026-09-29T12:00:00+00:00")
+
     def test_database_unavailable_does_not_block_anonymous_analysis(self):
         unavailable = UnavailableDatabase()
         main.database = unavailable
@@ -346,6 +388,121 @@ class AuthDatabaseTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["error"]["code"], "DATABASE_NOT_CONFIGURED")
         self.assertEqual(self.client.get("/health").json()["mongodb"], "not_configured")
+
+    def test_authenticated_behavior_and_breach_checks_store_minimal_records(self):
+        self.register("user@example.com")
+        headers = {"Authorization": f"Bearer {self.token_for('user@example.com')}"}
+        with patch.object(
+            main.anomaly_service,
+            "analyze",
+            return_value={
+                "is_anomaly": True,
+                "risk_level": "HIGH",
+                "verdict": "Anomalous behavior detected",
+                "anomaly_score": -0.3,
+                "feature_count": 9,
+            },
+        ):
+            behavior = self.client.post(
+                "/analyze-behavior",
+                json={
+                    "login_hour": 2,
+                    "login_frequency": 200,
+                    "failed_login_attempts": 10,
+                    "session_duration_minutes": 2,
+                    "resources_accessed": 500,
+                    "data_transfer_mb": 50000,
+                    "request_frequency": 50000,
+                    "new_device": 1,
+                    "new_location": 1,
+                },
+                headers=headers,
+            )
+        self.assertEqual(behavior.status_code, 200)
+        records = self.database.collections["security_analyses"].documents
+        self.assertEqual(records[-1]["record_type"], "behavior_analysis")
+        self.assertNotIn("login_hour", records[-1])
+
+        with patch.object(
+            main,
+            "check_email_breach",
+            return_value={
+                "email": "private.user@example.invalid",
+                "breach_status": "COMPROMISED",
+                "breaches_found": 1,
+                "risk_level": "HIGH",
+                "verdict": "Email appears in known breach records",
+                "live_check": True,
+            },
+        ):
+            breach = self.client.post(
+                "/check-breach",
+                json={"email": "private.user@example.invalid"},
+                headers=headers,
+            )
+        self.assertEqual(breach.status_code, 200, breach.text)
+        self.assertEqual(records[-1]["record_type"], "breach_check")
+        self.assertNotIn("private.user@example.invalid", str(records[-1]))
+        self.assertEqual(records[-1]["breach_result"]["email_masked"], "p***@example.invalid")
+
+    def test_history_filters_dashboard_summary_and_copilot_are_user_scoped(self):
+        self.register("user@example.com")
+        headers = {"Authorization": f"Bearer {self.token_for('user@example.com')}"}
+        with patch.object(
+            main.phishing_service,
+            "analyze",
+            return_value={
+                "url": "https://safe.example/",
+                "risk_score": 0,
+                "risk_level": "LOW",
+                "verdict": "Likely safe",
+                "ml_confidence": 99,
+                "phishing_probability": 1,
+                "legitimate_probability": 99,
+                "detection_engine": "test model",
+                "security_indicators": [],
+                "feature_count": 24,
+            },
+        ), patch.object(
+            main.threat_intelligence_service,
+            "check",
+            return_value={"status": "not_configured", "providers": []},
+        ), patch.object(
+            main.domain_intelligence_service,
+            "analyze",
+            return_value={"status": "disabled"},
+        ):
+            self.client.post(
+                "/analyze-url",
+                json={"url": "https://safe.example/"},
+                headers=headers,
+            )
+
+        filtered = self.client.get(
+            "/auth/history?record_type=url_analysis&risk_level=LOW&limit=1",
+            headers=headers,
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(len(filtered.json()["items"]), 1)
+        self.assertIn("has_more", filtered.json())
+
+        summary = self.client.get("/auth/dashboard-summary", headers=headers)
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual(summary.json()["url_analyses"], 1)
+
+        copilot = self.client.post(
+            "/auth/copilot",
+            json={"question": "Was my email found in a breach?"},
+            headers=headers,
+        )
+        self.assertEqual(copilot.status_code, 200)
+        self.assertIn("unavailable", copilot.json()["answer"].lower())
+
+        self.register("other@example.com")
+        other_headers = {"Authorization": f"Bearer {self.token_for('other@example.com')}"}
+        other_summary = self.client.get("/auth/dashboard-summary", headers=other_headers)
+        self.assertEqual(other_summary.status_code, 200)
+        self.assertEqual(other_summary.json()["url_analyses"], 0)
 
 
 if __name__ == "__main__":

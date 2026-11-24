@@ -1,7 +1,13 @@
 import logging
 import re
+import asyncio
+import uuid
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.request import Request as UrlRequest, urlopen
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -17,11 +23,24 @@ try:
         MONGODB_DATABASE,
         MONGODB_SERVER_SELECTION_TIMEOUT_MS,
         MONGODB_URI,
+        DOMAIN_INTEL_ENABLED,
+        DOMAIN_INTEL_TIMEOUT_SECONDS,
         PHISHING_MODEL_PATH,
         THREAT_INTELLIGENCE_TIMEOUT_SECONDS,
         URLHAUS_AUTH_KEY,
+        LLM_API_KEY,
+        LLM_MODEL,
+        LLM_BASE_URL,
     )
-    from schemas import AuthCredentials, BehaviorRequest, BreachRequest, URLRequest
+    from schemas import (
+        AuthCredentials,
+        BehaviorRequest,
+        BreachRequest,
+        CopilotAnswer,
+        CopilotQuestion,
+        DashboardSummary,
+        URLRequest,
+    )
     from services.anomaly_service import (
         AnomalyModelUnavailableError,
         AnomalyService,
@@ -51,6 +70,19 @@ try:
         build_current_user_dependency,
     )
     from services.security_repository import SecurityRepository
+    from services.domain_intelligence import DomainIntelligenceService
+    from services.security_events import (
+        SecurityEventHub,
+        build_activity_event,
+        build_security_event,
+    )
+    from services.security_copilot import (
+        RECORD_LIMIT as COPILOT_RECORD_LIMIT,
+        answer_question,
+        build_dashboard_summary,
+        build_recommendations,
+    )
+    from services.llm_service import LLMService
 except ModuleNotFoundError:
     from .config import (
         ANOMALY_MODEL_PATH,
@@ -62,11 +94,24 @@ except ModuleNotFoundError:
         MONGODB_DATABASE,
         MONGODB_SERVER_SELECTION_TIMEOUT_MS,
         MONGODB_URI,
+        DOMAIN_INTEL_ENABLED,
+        DOMAIN_INTEL_TIMEOUT_SECONDS,
         PHISHING_MODEL_PATH,
         THREAT_INTELLIGENCE_TIMEOUT_SECONDS,
         URLHAUS_AUTH_KEY,
+        LLM_API_KEY,
+        LLM_MODEL,
+        LLM_BASE_URL,
     )
-    from .schemas import AuthCredentials, BehaviorRequest, BreachRequest, URLRequest
+    from .schemas import (
+        AuthCredentials,
+        BehaviorRequest,
+        BreachRequest,
+        CopilotAnswer,
+        CopilotQuestion,
+        DashboardSummary,
+        URLRequest,
+    )
     from .services.anomaly_service import (
         AnomalyModelUnavailableError,
         AnomalyService,
@@ -96,6 +141,19 @@ except ModuleNotFoundError:
         build_current_user_dependency,
     )
     from .services.security_repository import SecurityRepository
+    from .services.domain_intelligence import DomainIntelligenceService
+    from .services.security_events import (
+        SecurityEventHub,
+        build_activity_event,
+        build_security_event,
+    )
+    from .services.security_copilot import (
+        RECORD_LIMIT as COPILOT_RECORD_LIMIT,
+        answer_question,
+        build_dashboard_summary,
+        build_recommendations,
+    )
+    from .services.llm_service import LLMService
 
 
 logging.basicConfig(level=logging.INFO)
@@ -142,6 +200,16 @@ auth_service = AuthService(
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 security_repository = SecurityRepository(database)
+llm_service = LLMService(
+    api_key=LLM_API_KEY,
+    model=LLM_MODEL,
+    base_url=LLM_BASE_URL,
+)
+security_event_hub = SecurityEventHub()
+domain_intelligence_service = DomainIntelligenceService(
+    enabled=DOMAIN_INTEL_ENABLED,
+    timeout_seconds=DOMAIN_INTEL_TIMEOUT_SECONDS,
+)
 get_current_user = build_current_user_dependency(auth_service)
 get_optional_current_user = build_current_user_dependency(auth_service, optional=True)
 
@@ -260,31 +328,119 @@ def health_check():
     }
 
 
-@app.post("/analyze-url")
-def analyze_url_endpoint(
-    request: URLRequest,
-    user=Depends(get_optional_current_user),
-):
-    normalized_url = phishing_service.normalize_url(request.url)
+def _analyze_url(normalized_url: str) -> dict:
     local_result = phishing_service.analyze(normalized_url)
-    intelligence_result = threat_intelligence_service.check(normalized_url)
-    risk_result = risk_engine.calculate(local_result, intelligence_result)
+    parsed_url = urlsplit(normalized_url)
+    safe_url = urlunsplit(
+        parsed_url._replace(netloc=parsed_url.netloc.rsplit("@", 1)[-1])
+    )
+    local_result["url"] = safe_url
+    intelligence_result = threat_intelligence_service.check(safe_url)
+    domain_intel_result = domain_intelligence_service.analyze(safe_url)
+    risk_result = risk_engine.calculate(
+        local_result, intelligence_result, domain_intel_result
+    )
     response = {
         **local_result,
         "risk_score": risk_result["score"],
         "risk_level": risk_result["level"],
         "local_ml": local_result,
         "threat_intelligence": intelligence_result,
+        "domain_intelligence": domain_intel_result,
         "risk": risk_result,
     }
-    if user is not None:
-        security_repository.save_analysis(str(user["_id"]), response)
     return response
+
+
+@app.post("/analyze-url")
+async def analyze_url_endpoint(
+    request: URLRequest,
+    user=Depends(get_optional_current_user),
+):
+    normalized_url = await run_in_threadpool(
+        phishing_service.normalize_url, request.url
+    )
+    response = await run_in_threadpool(_analyze_url, normalized_url)
+    if user is not None:
+        user_id = str(user["_id"])
+        event = build_security_event(user_id, str(uuid.uuid4()), response)
+        is_new_event = await security_event_hub.reserve(event)
+        try:
+            await run_in_threadpool(
+                security_repository.save_analysis,
+                user_id,
+                response,
+                event if is_new_event else None,
+            )
+        except Exception:
+            if is_new_event:
+                await security_event_hub.release(event)
+            raise
+        if is_new_event:
+            await security_event_hub.broadcast(event)
+    return response
+
+
+@app.websocket("/ws/security-events")
+async def security_events_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    user_id = None
+    try:
+        origin = websocket.headers.get("origin")
+        if origin not in CORS_ORIGINS:
+            await websocket.close(code=4403, reason="Origin not allowed")
+            return
+        auth_message = await asyncio.wait_for(websocket.receive_json(), timeout=10)
+        if not isinstance(auth_message, dict):
+            await websocket.close(code=4401, reason="Authentication required")
+            return
+        token = auth_message.get("token")
+        if auth_message.get("type") != "authenticate" or not isinstance(token, str):
+            await websocket.close(code=4401, reason="Authentication required")
+            return
+
+        try:
+            user_id = auth_service.decode_access_token(token)
+            user = auth_service.get_user_by_id(user_id)
+            user_id = str(user["_id"])
+        except (AuthenticationError, UserNotFoundError):
+            await websocket.close(code=4401, reason="Authentication failed")
+            return
+        except DatabaseUnavailableError:
+            await websocket.close(code=1011, reason="Authentication service unavailable")
+            return
+
+        await security_event_hub.connect(user_id, websocket)
+        await websocket.send_json({"type": "ready"})
+        while True:
+            message = await websocket.receive_json()
+            if isinstance(message, dict) and message.get("type") == "ping":
+                try:
+                    if auth_service.decode_access_token(token) != user_id:
+                        raise InvalidTokenError("Token subject changed")
+                except AuthenticationError:
+                    await websocket.close(code=4401, reason="Authentication expired")
+                    break
+                await websocket.send_json({"type": "pong"})
+    except WebSocketDisconnect:
+        pass
+    except asyncio.TimeoutError:
+        try:
+            await websocket.close(code=4401, reason="Authentication timed out")
+        except Exception:
+            pass
+    finally:
+        if user_id is not None:
+            await security_event_hub.disconnect(user_id, websocket)
 
 
 @app.post("/auth/register")
 def register_endpoint(credentials: AuthCredentials):
-    user = auth_service.register(credentials.email, credentials.password)
+    user = auth_service.register(
+        credentials.email,
+        credentials.password,
+        full_name=getattr(credentials, "full_name", None),
+    )
     return {"user": user}
 
 
@@ -308,19 +464,99 @@ def current_user_endpoint(user=Depends(get_current_user)):
 def history_endpoint(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=100000),
+    risk_level: str | None = Query(default=None, pattern="^(LOW|MEDIUM|HIGH)$"),
+    event_type: str | None = Query(default=None, min_length=1, max_length=48),
+    record_type: str | None = Query(
+        default=None,
+        pattern="^(url_analysis|behavior_analysis|breach_check)$",
+    ),
     user=Depends(get_current_user),
 ):
     user_id = str(user["_id"])
+    items = security_repository.get_history(
+        user_id,
+        limit + 1,
+        offset,
+        risk_level=risk_level,
+        event_type=event_type,
+        record_type=record_type,
+    )
     return {
-        "items": security_repository.get_history(user_id, limit, offset),
+        "items": items[:limit],
         "limit": limit,
         "offset": offset,
+        "has_more": len(items) > limit,
     }
 
 
+@app.get("/auth/dashboard-summary", response_model=DashboardSummary)
+def dashboard_summary_endpoint(user=Depends(get_current_user)):
+    records = security_repository.get_recent_records(
+        str(user["_id"]), COPILOT_RECORD_LIMIT
+    )
+    return build_dashboard_summary(records)
+
+
+@app.post("/auth/copilot", response_model=CopilotAnswer)
+def security_copilot_endpoint(
+    request: CopilotQuestion,
+    user=Depends(get_current_user),
+):
+    records = security_repository.get_recent_records(
+        str(user["_id"]), COPILOT_RECORD_LIMIT
+    )
+    return answer_question(
+        request.question,
+        records,
+        conversation=request.conversation,
+        llm_service=llm_service,
+    )
+
+
+@app.get("/auth/recommendations")
+def recommendations_endpoint(user=Depends(get_current_user)):
+    records = security_repository.get_recent_records(
+        str(user["_id"]), COPILOT_RECORD_LIMIT
+    )
+    return {"items": build_recommendations(records), "sample_size": len(records)}
+
+
 @app.post("/analyze-behavior")
-def analyze_behavior_endpoint(request: BehaviorRequest):
-    return anomaly_service.analyze(request)
+async def analyze_behavior_endpoint(
+    request: BehaviorRequest,
+    user=Depends(get_optional_current_user),
+):
+    result = await run_in_threadpool(anomaly_service.analyze, request)
+    if user is not None:
+        user_id = str(user["_id"])
+        event = None
+        is_new_event = False
+        if result.get("is_anomaly"):
+            event = build_activity_event(
+                user_id=user_id,
+                event_id=str(uuid.uuid4()),
+                event_type="ANOMALY_DETECTED",
+                severity=str(result.get("risk_level", "HIGH")),
+                verdict=str(result.get("verdict", "Anomalous behavior detected")),
+                subject="User behavior analysis",
+                source="isolation_forest",
+                reasons=[str(result.get("verdict", "Anomalous behavior detected"))],
+            )
+            is_new_event = await security_event_hub.reserve(event)
+        try:
+            await run_in_threadpool(
+                security_repository.save_behavior_result,
+                user_id,
+                result,
+                event if is_new_event else None,
+            )
+        except Exception:
+            if event is not None and is_new_event:
+                await security_event_hub.release(event)
+            raise
+        if event is not None and is_new_event:
+            await security_event_hub.broadcast(event)
+    return result
 
 
 # ============================================================
@@ -335,10 +571,6 @@ def validate_email(email: str) -> bool:
 def check_email_breach(email: str):
     email = email.strip().lower()
 
-    from urllib.parse import quote
-    from urllib.request import Request, urlopen
-    from urllib.error import HTTPError, URLError
-
     encoded_email = quote(email, safe="")
 
     api_url = (
@@ -347,7 +579,7 @@ def check_email_breach(email: str):
     )
 
     try:
-        api_request = Request(
+        api_request = UrlRequest(
             api_url,
             headers={
                 "Accept": "application/json",
@@ -447,9 +679,7 @@ def check_email_breach(email: str):
             "error": f"XposedOrNot HTTP {error.code}",
         }
 
-    except (URLError, TimeoutError) as error:
-        print("XposedOrNot API connection error:", error)
-
+    except (URLError, TimeoutError):
         return {
             "email": email,
             "breach_status": "SERVICE_UNAVAILABLE",
@@ -463,9 +693,7 @@ def check_email_breach(email: str):
             "error": "Could not connect to XposedOrNot",
         }
 
-    except Exception as error:
-        print("Unexpected XposedOrNot API error:", error)
-
+    except Exception:
         return {
             "email": email,
             "breach_status": "CHECK_FAILED",
@@ -476,18 +704,55 @@ def check_email_breach(email: str):
             "detection_engine": "XposedOrNot Live Breach Intelligence API",
             "api_source": "XposedOrNot",
             "live_check": False,
-            "error": str(error),
+            "error": "Unexpected breach intelligence service error",
         }
 
 
 @app.post("/check-breach")
-def check_breach_endpoint(request: BreachRequest):
+async def check_breach_endpoint(
+    request: BreachRequest,
+    user=Depends(get_optional_current_user),
+):
     email = request.email.strip().lower()
 
     if not email:
-        return {"error": "Email cannot be empty"}
+        raise InvalidEmailError("Email cannot be empty")
 
     if not validate_email(email):
-        return {"error": "Please enter a valid email address"}
+        raise InvalidEmailError("Please enter a valid email address")
 
-    return check_email_breach(email)
+    result = await run_in_threadpool(check_email_breach, email)
+    if user is not None:
+        user_id = str(user["_id"])
+        event = None
+        is_new_event = False
+        if result.get("breach_status") == "COMPROMISED":
+            local, separator, domain = email.partition("@")
+            masked_email = f"{local[:1]}***@{domain}" if separator else "checked email"
+            event = build_activity_event(
+                user_id=user_id,
+                event_id=str(uuid.uuid4()),
+                event_type="BREACH_DETECTED",
+                severity=str(result.get("risk_level", "HIGH")),
+                verdict="COMPROMISED",
+                subject=masked_email,
+                source="xposedornot",
+                reasons=[
+                    f"Breach intelligence reported {int(result.get('breaches_found', 0) or 0)} breach record(s)."
+                ],
+            )
+            is_new_event = await security_event_hub.reserve(event)
+        try:
+            await run_in_threadpool(
+                security_repository.save_breach_result,
+                user_id,
+                result,
+                event if is_new_event else None,
+            )
+        except Exception:
+            if event is not None and is_new_event:
+                await security_event_hub.release(event)
+            raise
+        if event is not None and is_new_event:
+            await security_event_hub.broadcast(event)
+    return result

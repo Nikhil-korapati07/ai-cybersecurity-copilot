@@ -25,6 +25,9 @@ GOOGLE_SAFE_BROWSING_API_KEY = os.getenv(
     "",
 ).strip()
 URLHAUS_AUTH_KEY = os.getenv("URLHAUS_AUTH_KEY", "").strip()
+LLM_API_KEY = os.getenv("LLM_API_KEY", "").strip()
+LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
+LLM_BASE_URL = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip() or "https://api.openai.com/v1"
 THREAT_INTELLIGENCE_TIMEOUT_SECONDS = float(
     os.getenv("THREAT_INTELLIGENCE_TIMEOUT_SECONDS", "5")
 )
